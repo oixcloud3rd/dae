@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -54,8 +53,7 @@ type oixCloudAPIResponse struct {
 	Error    string `json:"error"`
 }
 
-// RedactSubscription hides credentials carried by oixCloud subscription URLs.
-// Other subscription formats retain their historical log representation.
+// RedactSubscription also hides oixCloud tokens carried in the URL host.
 func RedactSubscription(raw string) string {
 	tag, link := common.GetTagFromLinkLikePlaintext(raw)
 	lowerLink := strings.ToLower(link)
@@ -70,7 +68,7 @@ func RedactSubscription(raw string) string {
 	}
 	u, err := url.Parse(link)
 	if err != nil || !isOIXCloudScheme(u.Scheme) {
-		return raw
+		return common.RedactURL(raw)
 	}
 	redacted := strings.ToLower(u.Scheme) + "://<redacted>"
 	if tag != "" {
@@ -88,7 +86,7 @@ func isOIXCloudScheme(scheme string) bool {
 	}
 }
 
-func resolveOIXCloudSubscription(log *logrus.Logger, client *http.Client, configDir, tag string, u *url.URL) (string, []string, error) {
+func resolveOIXCloudSubscription(log *logrus.Logger, client *http.Client, configDir, tag string, u *url.URL) (Resolution, error) {
 	return resolveOIXCloudSubscriptionWithEndpoints(
 		log,
 		client,
@@ -101,23 +99,24 @@ func resolveOIXCloudSubscription(log *logrus.Logger, client *http.Client, config
 	)
 }
 
-func resolveOIXCloudSubscriptionWithOptions(log *logrus.Logger, client *http.Client, configDir, tag string, u *url.URL, endpoint, key string, now time.Time) (string, []string, error) {
+func resolveOIXCloudSubscriptionWithOptions(log *logrus.Logger, client *http.Client, configDir, tag string, u *url.URL, endpoint, key string, now time.Time) (Resolution, error) {
 	return resolveOIXCloudSubscriptionWithEndpoints(log, client, configDir, tag, u, []string{endpoint}, key, now)
 }
 
-func resolveOIXCloudSubscriptionWithEndpoints(log *logrus.Logger, client *http.Client, configDir, tag string, u *url.URL, endpoints []string, key string, now time.Time) (string, []string, error) {
+func resolveOIXCloudSubscriptionWithEndpoints(log *logrus.Logger, client *http.Client, configDir, tag string, u *url.URL, endpoints []string, key string, now time.Time) (Resolution, error) {
+	result := Resolution{Tag: tag}
 	persist := strings.EqualFold(u.Scheme, "oixcloud+file")
 	if persist && tag == "" {
-		return "", nil, errors.New("tag is required for oixcloud+file subscription")
+		return result, errors.New("tag is required for oixcloud+file subscription")
 	}
 	if u.User != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || u.Fragment != "" {
-		return "", nil, errors.New("invalid oixCloud subscription URL")
+		return result, errors.New("invalid oixCloud subscription URL")
 	}
 	if strings.TrimSpace(key) == "" {
-		return "", nil, errors.New("missing oixCloud subscription HMAC key: inject OIXCLOUD_SUBSCRIPTION_HMAC_KEY at build time")
+		return result, errors.New("missing oixCloud subscription HMAC key: inject OIXCLOUD_SUBSCRIPTION_HMAC_KEY at build time")
 	}
 	if len(endpoints) == 0 {
-		return "", nil, errors.New("oixCloud managed configuration API is not configured")
+		return result, errors.New("oixCloud managed configuration API is not configured")
 	}
 
 	var remoteErr error
@@ -134,12 +133,12 @@ func resolveOIXCloudSubscriptionWithEndpoints(log *logrus.Logger, client *http.C
 		if fetchErr == nil {
 			nodes, parseErr := ResolveSubscriptionAsClash(log, plain)
 			if parseErr == nil {
+				result.Nodes = nodes
 				if persist {
-					if err := writeOIXCloudCache(configDir, tag, plain); err != nil {
-						return "", nil, fmt.Errorf("persist oixCloud subscription: %w", err)
-					}
+					result.CacheKey = tag
+					result.Payload = plain
 				}
-				return tag, nodes, nil
+				return result, nil
 			}
 			remoteErr = parseErr
 		} else {
@@ -151,18 +150,21 @@ func resolveOIXCloudSubscriptionWithEndpoints(log *logrus.Logger, client *http.C
 	}
 
 	if !persist {
-		return "", nil, remoteErr
+		return result, remoteErr
 	}
 	log.Warnln("failed to refresh oixCloud subscription; trying cached configuration")
 	cached, cacheErr := readOIXCloudCache(configDir, tag)
 	if cacheErr != nil {
-		return "", nil, fmt.Errorf("oixCloud subscription refresh failed and cache is unavailable: %w", cacheErr)
+		return result, fmt.Errorf("oixCloud subscription refresh failed and cache is unavailable: %w", cacheErr)
 	}
 	nodes, cacheErr := ResolveSubscriptionAsClash(log, cached)
 	if cacheErr != nil {
-		return "", nil, fmt.Errorf("oixCloud subscription refresh failed and cache is invalid: %w", cacheErr)
+		return result, fmt.Errorf("oixCloud subscription refresh failed and cache is invalid: %w", cacheErr)
 	}
-	return tag, nodes, nil
+	result.Nodes = nodes
+	result.CacheFallback = true
+	result.FetchErr = remoteErr
+	return result, nil
 }
 
 func fetchOIXCloudConfig(ctx context.Context, client *http.Client, endpoint, token string, query url.Values, key string, now time.Time) ([]byte, error) {
@@ -278,48 +280,8 @@ func oixCloudHMAC(key, message string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func oixCloudCachePath(configDir, tag string) (string, error) {
-	dir := filepath.Join(configDir, "persist.d")
-	path := filepath.Join(dir, tag+".sub")
-	if err := common.EnsureFileInSubDir(path, configDir); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-func writeOIXCloudCache(configDir, tag string, data []byte) error {
-	path, err := oixCloudCachePath(configDir, tag)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(dir, ".oixcloud-*.tmp")
-	if err != nil {
-		return err
-	}
-	temporaryPath := temporary.Name()
-	defer func() { _ = os.Remove(temporaryPath) }()
-	if err = temporary.Chmod(0o600); err == nil {
-		_, err = temporary.Write(data)
-	}
-	if err == nil {
-		err = temporary.Sync()
-	}
-	closeErr := temporary.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(temporaryPath, path)
-}
-
 func readOIXCloudCache(configDir, tag string) ([]byte, error) {
-	path, err := oixCloudCachePath(configDir, tag)
+	path, err := subscriptionCachePath(configDir, tag)
 	if err != nil {
 		return nil, err
 	}

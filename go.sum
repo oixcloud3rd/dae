@@ -229,10 +229,10 @@ github.com/nwaples/rardecode/v2 v2.2.0/go.mod h1:7uz379lSxPe6j9nvzxUZ+n7mnJNgjsR
 github.com/nxadm/tail v1.4.4/go.mod h1:kenIhsEOeOJmVchQTgglprH7qJGnHDVpk1VPCcaMI8A=
 github.com/nxadm/tail v1.4.8 h1:nPr65rt6Y5JFSKQO7qToXr7pePgD6Gwiw05lkbyAQTE=
 github.com/nxadm/tail v1.4.8/go.mod h1:+ncqLTQzXmGhMZNUePPaPqPvBxHAIsmXswZKocGu+AU=
-github.com/oixcloud3rd/outbound v0.0.0-20261010165458-70b33c404425 h1:H2ZxpRm9e50Cr6n29YrwACSqbG1FDLwwRvWHfYJvS48=
-github.com/oixcloud3rd/outbound v0.0.0-20261010165458-70b33c404425/go.mod h1:sa7nHOOKwfZLa0SBEZz2MtF3UrAEkEx17mkVqSpgM+Y=
-github.com/oixcloud3rd/sing-snell v0.0.0-20260919065743-e4148a9db725 h1:IRgbtPXK1wBL1lrZEmjrC9eMK2kwLC8TStyqIaBcqOs=
-github.com/oixcloud3rd/sing-snell v0.0.0-20260919065743-e4148a9db725/go.mod h1:wdPnrzkEbbxIGryTzQd2tU988Le/CwkhUgOBqzTX1yw=
+github.com/oixcloud3rd/outbound v0.0.0-20261228065443-1bff07856d0c h1:fTyD401XKNDAU1h4yeXG78oyPqanY6dxsVEeqfgbY2M=
+github.com/oixcloud3rd/outbound v0.0.0-20261228065443-1bff07856d0c/go.mod h1:6rD2VzZGFvF3CgAoTpHLw/85u8EaSLBaUbQR0j2Wv7c=
+github.com/oixcloud3rd/sing-snell v0.0.0-20261228060041-7744dd3e2a32 h1:T9/JTvxQk6SfK+fmw/xRYrOXicixaeph2LANVMCnCK4=
+github.com/oixcloud3rd/sing-snell v0.0.0-20261228060041-7744dd3e2a32/go.mod h1:XFPPuE5i/N7TFtDHxisIkU4nElsMKE3xzSIcbLIcC9o=
 github.com/oklog/ulid/v2 v2.1.1 h1:suPZ4ARWLOJLegGFiZZ1dFAkqzhMjL3J1TzI+5wHz8s=
 github.com/oklog/ulid/v2 v2.1.1/go.mod h1:rcEKHmBBKfef9DhnvX7y1HZBYxjXb0cP5ExxNsTT1QQ=
 github.com/okzk/sdnotify v0.0.0-20240725214427-1c1fdd37c5ac h1:0h5zys3uIyKGGt6Lov0F/+VImyRrM1E4MgZGDlhIrrQ=
@@ -269,8 +269,8 @@ github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQD
 github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd/go.mod h1:hPqNNc0+uJM6H+SuU8sEs5K5IQeKccPqeSjfgcKGgPk=
 github.com/safchain/ethtool v0.7.0 h1:rlJzfDetsVvT61uz8x1YIcFn12akMfuPulHtZjtb7Is=
 github.com/safchain/ethtool v0.7.0/go.mod h1:MenQKEjXdfkjD3mp2QdCk8B/hwvkrlOTm/FD4gTpFxQ=
-github.com/sagernet/sing v0.8.12-0.20260727003324-d096a164bc7f h1:st30RP1MztvP/aIOvmx2S8t4XNBHNju/OgXseeKnEnw=
-github.com/sagernet/sing v0.8.12-0.20260727003324-d096a164bc7f/go.mod h1:olXxWQNqRW/l2Q6JI3b2Qmz8iQnIFlOeeH8bx6JhgUA=
+github.com/sagernet/sing v0.9.7-0.20261124055526-8badbba80825 h1:eASbKRvCGh3xTgl5GoZD/5zFgUP/bhhdfwqlJDpLIxs=
+github.com/sagernet/sing v0.9.7-0.20261124055526-8badbba80825/go.mod h1:K3Owt3xPhHugvlnlPPxZJ/exXdaJfEPOTNorGk4AXjo=
 github.com/sagernet/sing-shadowtls v0.2.0 h1:cLKe4OAOFwuhmAIuPLj//CIL7Q9js+pIDardhJ+/osk=
 github.com/sagernet/sing-shadowtls v0.2.0/go.mod h1:agU+Fw5X+xnWVyRHyFthoZCX3MfWKCFPm4JUf+1oaxo=
 github.com/samber/lo v1.52.0 h1:Rvi+3BFHES3A8meP33VPAxiBZX/Aws5RxrschYGjomw=

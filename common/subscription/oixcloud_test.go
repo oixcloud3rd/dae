@@ -39,6 +39,10 @@ func TestRedactSubscription(t *testing.T) {
 	require.Equal(t, "cloud:oixcloud://<redacted>", RedactSubscription("cloud:oixcloud://secret-token?foo=bar"))
 	require.Equal(t, "oixcloud+file://<redacted>", RedactSubscription("oixcloud+file://secret-token"))
 	require.Equal(t, "oixcloud://<redacted>", RedactSubscription("oixcloud://bad%token"))
+	require.Equal(t, "https://example.com/sub?token=[redacted]", RedactSubscription("https://example.com/sub?token=secret"))
+	_, err := Resolve(logrus.New(), http.DefaultClient, t.TempDir(), "cloud:oixcloud://secret%token")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "secret")
 	require.Equal(t, "https://example.com/sub", RedactSubscription("https://example.com/sub"))
 }
 
@@ -91,7 +95,7 @@ func TestResolveOIXCloudSubscriptionFallsBackToBackupAPI(t *testing.T) {
 	defer backup.Close()
 	u, err := url.Parse("oixcloud://token?client=dae")
 	require.NoError(t, err)
-	_, nodes, err := resolveOIXCloudSubscriptionWithEndpoints(
+	result, err := resolveOIXCloudSubscriptionWithEndpoints(
 		logrus.New(),
 		backup.Client(),
 		t.TempDir(),
@@ -103,8 +107,8 @@ func TestResolveOIXCloudSubscriptionFallsBackToBackupAPI(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, primaryCalls.Load())
-	require.Len(t, nodes, 1)
-	require.Contains(t, nodes[0], "backup.example")
+	require.Len(t, result.Nodes, 1)
+	require.Contains(t, result.Nodes[0], "backup.example")
 }
 
 func TestFetchOIXCloudConfigDecryptsAgeArmor(t *testing.T) {
@@ -149,11 +153,15 @@ func TestOIXCloudFileSubscriptionCachesAndFallsBack(t *testing.T) {
 	workingServer := newOIXCloudTestServer(t, yamlConfig, http.StatusOK)
 	u, err := url.Parse("oixcloud+file://token?variant=test")
 	require.NoError(t, err)
-	tag, nodes, err := resolveOIXCloudSubscriptionWithOptions(logrus.New(), workingServer.Client(), configDir, "cloud", u, workingServer.URL, testOIXCloudHMACKey, time.Unix(1, 0))
+	result, err := resolveOIXCloudSubscriptionWithOptions(logrus.New(), workingServer.Client(), configDir, "cloud", u, workingServer.URL, testOIXCloudHMACKey, time.Unix(1, 0))
 	require.NoError(t, err)
-	require.Equal(t, "cloud", tag)
-	require.Len(t, nodes, 1)
+	require.Equal(t, "cloud", result.Tag)
+	require.Len(t, result.Nodes, 1)
 	workingServer.Close()
+	require.False(t, result.CacheFallback)
+	require.Equal(t, yamlConfig, result.Payload)
+	require.NoFileExists(t, filepath.Join(configDir, "persist.d", "cloud.sub"))
+	require.NoError(t, PersistPayload(configDir, result.CacheKey, result.Payload))
 
 	cachePath := filepath.Join(configDir, "persist.d", "cloud.sub")
 	info, err := os.Stat(cachePath)
@@ -163,17 +171,20 @@ func TestOIXCloudFileSubscriptionCachesAndFallsBack(t *testing.T) {
 
 	failingServer := newOIXCloudTestServer(t, nil, http.StatusBadGateway)
 	defer failingServer.Close()
-	tag, nodes, err = resolveOIXCloudSubscriptionWithOptions(logrus.New(), failingServer.Client(), configDir, "cloud", u, failingServer.URL, testOIXCloudHMACKey, time.Unix(2, 0))
+	result, err = resolveOIXCloudSubscriptionWithOptions(logrus.New(), failingServer.Client(), configDir, "cloud", u, failingServer.URL, testOIXCloudHMACKey, time.Unix(2, 0))
 	require.NoError(t, err)
-	require.Equal(t, "cloud", tag)
-	require.Len(t, nodes, 1)
+	require.Equal(t, "cloud", result.Tag)
+	require.Len(t, result.Nodes, 1)
+	require.True(t, result.CacheFallback)
+	require.Error(t, result.FetchErr)
+	require.Empty(t, result.Payload)
 }
 
 func TestOIXCloudFileSubscriptionRequiresTag(t *testing.T) {
 	t.Parallel()
 	u, err := url.Parse("oixcloud+file://token")
 	require.NoError(t, err)
-	_, _, err = resolveOIXCloudSubscriptionWithOptions(logrus.New(), http.DefaultClient, t.TempDir(), "", u, "https://example.invalid", testOIXCloudHMACKey, time.Unix(1, 0))
+	_, err = resolveOIXCloudSubscriptionWithOptions(logrus.New(), http.DefaultClient, t.TempDir(), "", u, "https://example.invalid", testOIXCloudHMACKey, time.Unix(1, 0))
 	require.EqualError(t, err, "tag is required for oixcloud+file subscription")
 }
 
@@ -181,15 +192,15 @@ func TestOIXCloudFileSubscriptionKeepsLastValidCache(t *testing.T) {
 	t.Parallel()
 	configDir := t.TempDir()
 	cachedConfig := []byte("proxies: [{name: cached, type: snell, server: cached.example, port: 443, psk: password, version: 4}]\n")
-	require.NoError(t, writeOIXCloudCache(configDir, "cloud", cachedConfig))
+	require.NoError(t, PersistPayload(configDir, "cloud", cachedConfig))
 	invalidServer := newOIXCloudTestServer(t, []byte("proxies: []\n"), http.StatusOK)
 	defer invalidServer.Close()
 	u, err := url.Parse("oixcloud+file://token")
 	require.NoError(t, err)
-	_, nodes, err := resolveOIXCloudSubscriptionWithOptions(logrus.New(), invalidServer.Client(), configDir, "cloud", u, invalidServer.URL, testOIXCloudHMACKey, time.Unix(1, 0))
+	result, err := resolveOIXCloudSubscriptionWithOptions(logrus.New(), invalidServer.Client(), configDir, "cloud", u, invalidServer.URL, testOIXCloudHMACKey, time.Unix(1, 0))
 	require.NoError(t, err)
-	require.Len(t, nodes, 1)
-	require.Contains(t, nodes[0], "cached.example")
+	require.Len(t, result.Nodes, 1)
+	require.Contains(t, result.Nodes[0], "cached.example")
 	require.Equal(t, cachedConfig, mustReadFile(t, filepath.Join(configDir, "persist.d", "cloud.sub")))
 }
 
@@ -197,7 +208,7 @@ func TestOIXCloudSubscriptionRequiresEmbeddedKey(t *testing.T) {
 	t.Parallel()
 	u, err := url.Parse("oixcloud://token")
 	require.NoError(t, err)
-	_, _, err = resolveOIXCloudSubscriptionWithOptions(logrus.New(), http.DefaultClient, t.TempDir(), "cloud", u, "https://example.invalid", "", time.Unix(1, 0))
+	_, err = resolveOIXCloudSubscriptionWithOptions(logrus.New(), http.DefaultClient, t.TempDir(), "cloud", u, "https://example.invalid", "", time.Unix(1, 0))
 	require.ErrorContains(t, err, "inject OIXCLOUD_SUBSCRIPTION_HMAC_KEY")
 }
 
